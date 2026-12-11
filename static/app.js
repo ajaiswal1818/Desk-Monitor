@@ -10,6 +10,44 @@ function bytes(n) {
 }
 const formatted = n => bytes(n).join(' ');
 const percent = n => numeric(n) ? n.toFixed(1) : '—';
+// Keep every tile and its contents inside the available viewport. Each tile
+// measures its natural layout before scaling, so quota text and process rows
+// cannot silently push later tiles below the fold.
+let fitFrame = 0;
+function fitCards() {
+  fitFrame = 0;
+  const cards = [...document.querySelectorAll('.card')];
+  const layouts = cards.map(card => {
+    const content = card.querySelector('.card-content');
+    const width = Math.max(1, card.clientWidth);
+    const height = Math.max(1, card.clientHeight);
+    const designWidth = Math.max(270, width);
+    content.style.transform = 'none';
+    content.style.width = `${designWidth}px`;
+    content.style.minHeight = '0';
+    return { content, width, height, designWidth };
+  });
+  const measurements = layouts.map(item => ({ ...item,
+    naturalWidth: Math.max(item.designWidth, item.content.scrollWidth),
+    naturalHeight: item.content.scrollHeight
+  }));
+  for (const item of measurements) {
+    const scale = Math.min(1, item.width / item.naturalWidth, item.height / Math.max(1, item.naturalHeight));
+    item.content.style.minHeight = `${item.height / scale}px`;
+    item.content.style.transform = `scale(${scale})`;
+  }
+}
+function scheduleFit() {
+  if (!fitFrame) fitFrame = requestAnimationFrame(fitCards);
+}
+window.addEventListener('resize', scheduleFit);
+if (window.visualViewport) window.visualViewport.addEventListener('resize', scheduleFit);
+if (window.ResizeObserver) new ResizeObserver(scheduleFit).observe(document.querySelector('.grid'));
+// Text updates, including speed-test errors, can change a tile's natural height.
+new MutationObserver(scheduleFit).observe(document.querySelector('.grid'), { childList: true, characterData: true, subtree: true });
+if (document.fonts) document.fonts.ready.then(scheduleFit);
+scheduleFit();
+
 let history = [], lastData = null, lastSuccess = 0, busy = false;
 let preferences = {};
 try { preferences = JSON.parse(localStorage.getItem('desk-monitor') || '{}'); } catch (_) {}
@@ -18,6 +56,7 @@ function applyPreferences() {
   document.body.classList.toggle('inverted', !!preferences.inverted);
   document.body.classList.toggle('desk', !!preferences.desk);
   $('desk').setAttribute('aria-pressed', String(!!preferences.desk));
+  scheduleFit();
 }
 applyPreferences();
 $('theme').onclick = () => { preferences.inverted = !preferences.inverted; save(); applyPreferences(); };

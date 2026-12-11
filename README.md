@@ -17,8 +17,8 @@ The server prints paired URLs for this Mac and your local network. Open the **De
 
 ## Views
 
-- `/`: responsive live dashboard, three columns on wide screens, two on tablets, one on phones. Invert and desk-mode preferences are saved in each browser. Polls every three seconds; background tabs pause polling.
-- `/eink`: server-rendered, JavaScript-free dashboard. White background, black text, manual refresh or 30-second, 1-minute, and 5-minute refresh. Kindle browser compatibility depends on model; start with manual refresh.
+- `/`: single-screen live dashboard: a 3 × 2 grid in landscape and a 2 × 3 grid in portrait, including phones. Cards and their contents scale to the available width and height without scrolling. Very small screens use smaller text to keep all six cards visible. Invert and desk-mode preferences are saved in each browser. Polls every three seconds; background tabs pause polling.
+- `/eink`: server-rendered, JavaScript-free dashboard. A single-screen six-card table with viewport-sized text, white background, black text, manual refresh or 30-second, 1-minute, and 5-minute refresh. Kindle browser compatibility depends on model; start with manual refresh.
 - Desk mode enlarges metrics and requests screen wake lock where supported. Wake lock generally requires HTTPS or localhost, so devices using a LAN HTTP URL may need their auto-lock settings adjusted.
 
 ## Collected metrics

@@ -316,26 +316,45 @@ def eink_page(data, interval):
     network = data.get('network') or {}
     codex = data.get('codex') or {}
     battery = data.get('battery') or {}
-    rows = ''.join(f'<tr><td>{esc(p["name"])}</td><td>{p["cpu"]:.1f}%</td><td>{fmt_bytes(p["memory"])}</td></tr>' for p in data.get('processes', []))
+    disk = data.get('disk') or {}
+    rows = ''.join(f'<tr><td>{esc(p["name"])}</td><td>{p["cpu"]:.1f}%</td><td>{fmt_bytes(p["memory"])}</td></tr>' for p in data.get('processes', [])[:5])
     limits = ''
     for name, quota in (codex.get('limits') or {}).items():
         reset = quota.get('resets_at')
         reset_label = dt.datetime.fromtimestamp(reset).astimezone().strftime('%d %b %H:%M') if isinstance(reset, (int, float)) else 'unknown'
         minutes = quota.get('window_minutes')
         label = f'{minutes / 60:g}-hour' if isinstance(minutes, (int, float)) else name.title()
-        limits += f'<p>{esc(label)} quota: {esc(quota.get("used_percent"))}% used · resets {esc(reset_label)}</p>'
+        limits += f'<p>{esc(label)}: {esc(quota.get("used_percent"))}% used · resets {esc(reset_label)}</p>'
     updated = dt.datetime.fromtimestamp(data['timestamp']).astimezone().strftime('%d %b %H:%M:%S')
+    quota_updated = codex.get('updated_at')
+    try:
+        quota_updated = dt.datetime.fromisoformat(quota_updated.replace('Z', '+00:00')).astimezone().strftime('%d %b %H:%M')
+    except (ValueError, AttributeError):
+        quota_updated = 'unavailable'
     refresh = f'<meta http-equiv="refresh" content="{interval}">' if interval else ''
-    return f'''<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">{refresh}<title>Desk Monitor · E-ink</title>
-<style>body{{font:20px Georgia,serif;color:#000;background:#fff;margin:20px auto;padding:0 16px;max-width:900px}}h1{{font-size:30px}}h2{{font-size:23px;border-bottom:2px solid #000;padding-bottom:8px}}.stat{{display:inline-block;width:45%;vertical-align:top;margin:14px 0}}strong{{font-size:34px;display:block}}a,button,select{{color:#000;background:#fff;font:inherit}}a{{margin-right:15px}}table{{width:100%;border-collapse:collapse;font-size:17px}}td,th{{padding:9px 0;text-align:left;border-bottom:1px solid #000}}footer{{margin-top:24px;border-top:2px solid #000;padding-top:12px;font-size:16px}}p{{line-height:1.5}}@media(max-width:350px){{.stat{{width:100%}}}}</style></head><body>
-<h1>DESK MONITOR</h1><p>{esc(data.get('hostname', 'Mac'))} · {esc(updated)}</p><p><a href="/eink?refresh={interval}">Refresh now</a><a href="/">Live view</a></p>
-<form method="get" action="/eink"><label>Refresh <select name="refresh">{''.join(f'<option value="{v}" {"selected" if interval == v else ""}>{label}</option>' for v,label in [(0,'Manual'),(30,'30 seconds'),(60,'1 minute'),(300,'5 minutes')])}</select></label> <button>Apply</button></form>
-<div class="stat">CPU<strong>{esc(data.get('cpu') if data.get('cpu') is not None else '—')}%</strong></div><div class="stat">Memory<strong>{esc(mem.get('percent', '—'))}%</strong>{fmt_bytes(mem.get('used'))} / {fmt_bytes(mem.get('total'))}</div>
-<h2>Network traffic</h2><p>↓ {fmt_bytes(network.get('down'))}/s &nbsp; ↑ {fmt_bytes(network.get('up'))}/s</p>
-<h2>Codex</h2><p>{codex.get('tokens_today', 0):,} tokens today · {codex.get('sessions_today', 0)} local sessions</p>{limits or '<p>Quota snapshot unavailable</p>'}<p>Quota last reported: {esc(codex.get('updated_at') or 'unavailable')}</p>
-<h2>Top processes</h2><table><tr><th>Process</th><th>CPU</th><th>Memory</th></tr>{rows or '<tr><td colspan="3">Unavailable</td></tr>'}</table>
-<h2>System</h2><p>Battery {esc(battery.get('percent', '—'))}% · {esc(battery.get('state', 'Unknown'))}<br>Disk {fmt_bytes((data.get('disk') or {}).get('free'))} free</p>
-{''.join(f'<p>{esc(error)}</p>' for error in data.get('errors', []))}<footer>Read-only local monitoring · {'Manual refresh' if not interval else f'Refreshes every {interval} seconds'}<br>Network totals start when the monitor starts. Local Codex records may omit cloud or other-device activity.</footer></body></html>'''
+    options = ''.join(f'<option value="{v}" {"selected" if interval == v else ""}>{label}</option>' for v, label in [(0, 'Manual'), (30, '30 sec'), (60, '1 min'), (300, '5 min')])
+    cpu = data.get('cpu')
+    cpu = f'{cpu}%' if cpu is not None else '—'
+    memory = f'{mem["percent"]}%' if 'percent' in mem else '—'
+    battery_label = f'{battery["percent"]}%' if battery.get('percent') is not None else '—'
+    uptime = max(0, int(time.time() - data['boot_time'])) if data.get('boot_time') else None
+    uptime_label = f'{uptime // 86400}d {uptime % 86400 // 3600}h' if uptime is not None else '—'
+    alerts = ' · '.join(data.get('errors', []))
+    if time.time() - data['timestamp'] > 20:
+        alerts = 'Readings are stale. ' + alerts
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">{refresh}<title>Desk Monitor · E-ink</title>
+<style>
+*{{box-sizing:border-box}}html,body{{height:100%;margin:0;overflow:hidden}}body{{padding:1vh 2vw;font:1.8vmin Georgia,serif;color:#000;background:#fff}}header{{height:14%;overflow:hidden}}h1{{font: bold 2.8vmin Arial,sans-serif;margin:0 0 .6vh}}p{{margin:.8vh 0;line-height:1.25}}a,button,select{{color:#000;background:#fff;font:inherit}}a{{margin-right:2vw}}form{{display:inline}}button,select{{border:1px solid #000;padding:.3vh .5vw}}.tiles{{width:100%;height:82%;table-layout:fixed;border-collapse:collapse}}.tiles>tbody>tr{{height:33.333%}}.tiles>tbody>tr>td{{width:50%;vertical-align:top;border:1px solid #000;padding:1.4vh 1.5vw;overflow:hidden}}h2{{font:2vmin 'Courier New',monospace;margin:0 0 1vh;white-space:nowrap}}strong{{font:5.4vmin Arial,sans-serif;display:block;margin:1vh 0;font-variant-numeric:tabular-nums}}.small{{font-size:1.5vmin}}.process-list{{width:100%;table-layout:fixed;border-collapse:collapse;font-size:1.5vmin}}.process-list td,.process-list th{{padding:.7vh 0;text-align:right;border-bottom:1px solid #000;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:normal}}.process-list td:first-child,.process-list th:first-child{{width:48%;text-align:left}}footer{{height:4%;padding-top:.7vh;font-size:1.5vmin;overflow:hidden;white-space:nowrap}}
+</style></head><body>
+<header><h1>DESK / MONITOR · {esc(data.get('hostname', 'Mac'))}</h1><p>{esc(updated)} · <a href="/eink?refresh={interval}">Refresh now</a><a href="/">Live view</a></p><form method="get" action="/eink"><label>Refresh <select name="refresh">{options}</select></label> <button>Apply</button></form></header>
+<table class="tiles" aria-label="System dashboard"><tbody>
+<tr><td><h2>01 / CODEX</h2><strong>{codex.get('tokens_today', 0):,}</strong><p>tokens today · {codex.get('sessions_today', 0)} local sessions</p>{limits or '<p>Quota snapshot unavailable</p>'}<p class="small">Quota last reported: {esc(quota_updated)}</p></td>
+<td><h2>02 / CPU</h2><strong>{esc(cpu)}</strong><p>Total processor utilization</p><p>{esc(data.get('cores') or '—')} logical cores</p></td></tr>
+<tr><td><h2>03 / MEMORY</h2><strong>{esc(memory)}</strong><p>{fmt_bytes(mem.get('used'))} / {fmt_bytes(mem.get('total'))}</p><p class="small">Compressed {fmt_bytes(mem.get('compressed'))}</p></td>
+<td><h2>04 / NETWORK</h2><strong>↓ {fmt_bytes(network.get('down'))}/s</strong><p>↑ {fmt_bytes(network.get('up'))}/s</p><p class="small">Traffic, not a speed test</p></td></tr>
+<tr><td><h2>05 / TOP PROCESSES</h2><table class="process-list"><tr><th>Process</th><th>CPU</th><th>Memory</th></tr>{rows or '<tr><td colspan="3">Unavailable</td></tr>'}</table></td>
+<td><h2>06 / SYSTEM</h2><strong>{esc(battery_label)}</strong><p>{esc(battery.get('state', 'Unknown'))}</p><p>Disk {fmt_bytes(disk.get('free'))} free</p><p>Uptime {esc(uptime_label)}</p></td></tr>
+</tbody></table><footer>{esc(alerts) if alerts else 'LOCAL MACHINE. LOCAL DATA. · ' + ('Manual refresh' if not interval else f'Refreshes every {interval} seconds')}</footer></body></html>'''
 
 
 class Handler(BaseHTTPRequestHandler):
